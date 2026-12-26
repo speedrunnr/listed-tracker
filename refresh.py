@@ -35,6 +35,7 @@ STALE_DAYS = 6            # a close this many calendar days older than the marke
 WOW_ALERT = 0.40          # week-on-week price moves above this are listed for review
 MAX_TOTAL_MOVE = 0.25     # a combined market cap move above this in one run is a broken feed, not a market
 MAX_NASDAQ_DRIFT = 0.15   # Yahoo's USD market cap this far from last week's, scaled by price, is not used
+WEEK_MAX_DAYS = 12        # the close a week's move is measured from can be this many days old, across a holiday
 MAX_SME_GAP = 0.30        # an SME feed's bar this far from the main feed's last close is ignored
 FX_RANGE = (50, 200)      # a USD/INR quote outside this is a bad tick, not a rate
 
@@ -188,6 +189,26 @@ def latest_fx(data, prev):
     return fx, f"USD/INR unavailable; using the last rate fetched, {fx}"
 
 
+def saved_daily(ticker):
+    """The price history in the company's saved profile, as [date, open, high, low, close, volume] rows."""
+    path = PROFILES / f"{profile_id(ticker)}.json"
+    return json.loads(path.read_text())["daily"] if path.exists() else []
+
+
+def saved_week_close(ticker, h, last_d):
+    """The close a week before last_d from the saved profile, for when Yahoo sends too little history. It has given
+    GitHub's servers only the last bar of recent listings. A split since the save is allowed for. A move too large to
+    trust, with no shared day to check the scale against, gives None."""
+    rows = {pd.Timestamp(r[0]): r[4] for r in saved_daily(ticker)}
+    days = [d for d in rows if 7 <= (last_d - d).days <= WEEK_MAX_DAYS]
+    if not days: return None
+    day = max(days)
+    shared = [d for d in h.index if d in rows]
+    k = float(h["Close"].loc[shared[-1]]) / rows[shared[-1]] if shared else 1 / split_factor(h, day)[0]
+    px = rows[day] * (k if abs(k - 1) > 0.02 else 1)
+    return px if shared or abs(float(h["Close"].iloc[-1]) / px - 1) <= WOW_ALERT else None
+
+
 def change(now, then):
     return round((now / then - 1) * 100, 2) if now and then else None
 
@@ -332,7 +353,7 @@ def main():
         fresh += not stale
         if stale: warn.append(f"{c['name']}: last close {last_d.date()} is older than the market date {as_of.date()}")
         wk = h.loc[h.index <= last_d - pd.Timedelta(days=7), "Close"]
-        wk_px = float(wk.iloc[-1]) if len(wk) and (last_d - wk.index[-1]).days <= 12 else None
+        wk_px = float(wk.iloc[-1]) if len(wk) and (last_d - wk.index[-1]).days <= WEEK_MAX_DAYS else saved_week_close(t, h, last_d)
 
         fac_lp, ev_lp = split_factor(h, c["baseline_date"])
         lp = c["listing_price"] / fac_lp if c["listing_price"] else None

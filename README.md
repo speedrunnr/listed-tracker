@@ -60,11 +60,12 @@ percentages are worked out again, so an edit there can't leave the two out of st
 | The market date going backwards | Table, config and profile disagreeing | Figures that match last year's statement, not this year's |
 | Combined market cap moving over 25% in a run | A company twice, dropped, or with the wrong ticker, currency or profile | A company with no price from Yahoo, which keeps its last figures |
 | No USD/INR rate from Yahoo or saved | A zero or negative price, market cap or sales figure | Blank debut cap, listing price, sales or profit |
-| | Stale or unusable USD/INR, or a stale close | |
+| | Stale or unusable USD/INR, or a stale close | A profile with far fewer days of prices than its listing date implies |
 
 Yahoo's own market cap is not used for Indian listings: for thin NSE SME names it can rest on a price frozen years ago. Market cap
 is always latest close × shares. Yahoo's is used for Nasdaq names, and is replaced by last week's at this week's price if it
-moves more than 15% from that. The plain `.NS` feed of an NSE SME listing can lag, so its `-SM.NS` bar wins when it is as new or
+moves more than 15% from that. Yahoo has given GitHub's servers only the last bar of recent listings, so saved history is kept and new
+days are added to it, and the weekly change falls back to the saved close. The plain `.NS` feed of an NSE SME listing can lag, so its `-SM.NS` bar wins when it is as new or
 newer.
 
 ## Going live

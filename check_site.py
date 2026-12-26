@@ -8,6 +8,8 @@ Usage: python check_site.py
 import json, re, sys, datetime as dt
 from pathlib import Path
 
+import pandas as pd
+
 from refresh import FX_RANGE, MIN_FRESH, load_config, profile_id
 
 ROOT = Path(__file__).resolve().parent
@@ -15,6 +17,7 @@ PUBLIC = ROOT / "public"
 MIN_COMPANIES = 70        # far fewer rows than this means the data is broken, not that companies delisted
 MAX_AGE_DAYS = 12         # the latest close can be this old, which covers a long market holiday
 MAX_LIVE_AGE_DAYS = 5     # the same for the live files, across a weekend and a holiday
+MIN_HISTORY = 0.8         # a profile with fewer of the weekdays since listing than this has lost prices
 ROUNDING = 0.02           # how far a stored percentage can sit from its recalculation
 SHARED = ("debut_mcap", "listing_price", "sales", "sales_yoy", "net_profit")     # the same in the table and every profile
 
@@ -51,7 +54,12 @@ def review(rows, label):
         if r.get("stale"):
             yield f"{r['name']}: last close is {r.get('price_date')}"
         path = PUBLIC / f"data/companies/{profile_id(r['ticker'])}.json"
-        annual = json.loads(path.read_text())["financials"]["annual"] if path.exists() else []
+        doc = json.loads(path.read_text()) if path.exists() else None
+        if doc and r["listing_date"]:
+            days = len(pd.bdate_range(r["listing_date"], doc["session_date"]))
+            if len(doc["daily"]) < MIN_HISTORY * days - 1:
+                yield f"{r['name']}: its profile has {len(doc['daily'])} days of prices and about {days} trading days since listing"
+        annual = doc["financials"]["annual"] if doc else []
         # A figure that matches last year's statement and not this year's is the mistake a pasted sheet makes
         if r["currency"] == "INR" and len(annual) > 1 and annual[0]["label"] == label:
             now, before = annual[0], annual[1]

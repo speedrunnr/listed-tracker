@@ -20,7 +20,7 @@ from pathlib import Path
 import pandas as pd
 import yfinance as yf
 
-from refresh import profile_id, ticker_symbol, exchange_label
+from refresh import profile_id, saved_daily, ticker_symbol, exchange_label
 
 ROOT = Path(__file__).resolve().parent
 TRACKER = ROOT / "data/tracker.json"
@@ -30,6 +30,7 @@ IST = "Asia/Kolkata"
 NEWS_MAX = 8
 MAX_FAIL_SHARE = 0.2      # more failures than this and the run exits non-zero
 RETRY_WAIT_S = 60
+MAX_JOIN_GAP = 0.35       # a wider step between saved and new prices is a split or a bad feed, so they are not joined
 UA = {"User-Agent": "Mozilla/5.0 (Inc42 Datalabs tracker profile builder)"}
 
 
@@ -99,7 +100,23 @@ def fill_from_bars(daily: list, m: pd.DataFrame | None, session_date: str) -> li
     return sorted(daily + extra, key=lambda r: r[0]) if extra else daily
 
 
-def price_history(t: yf.Ticker, session_date: str, last: float, intraday: bool) -> tuple[list, list]:
+def keep_saved(daily: list, saved: list, session_date: str) -> list:
+    """Daily rows with the saved days from before Yahoo's first one put back. It has given GitHub's servers only the
+    last bar of recent listings, which would otherwise replace their whole history. Saved prices are scaled to match
+    if a split has changed Yahoo's past prices since."""
+    older = [list(r) for r in saved if r[0] < (daily[0][0] if daily else session_date)]
+    if not older:
+        return daily
+    was = {r[0]: r[4] for r in saved}
+    shared = [r for r in daily if r[0] in was]
+    k = shared[0][4] / was[shared[0][0]] if shared else 1
+    if abs(k - 1) > 0.02:
+        for r in older:
+            r[1:5] = [num(v * k) for v in r[1:5]]
+    return older + daily
+
+
+def price_history(t: yf.Ticker, session_date: str, last: float, intraday: bool, saved: list) -> tuple[list, list]:
     d = t.history(period="max", interval="1d", auto_adjust=False)
     if d.empty:                                    # NSE SME symbols answer only short periods
         d = t.history(period="5d", interval="1d", auto_adjust=False)
@@ -114,7 +131,12 @@ def price_history(t: yf.Ticker, session_date: str, last: float, intraday: bool) 
             m = None
     if d.empty and (m is None or m.empty):      # yfinance answers a dropped connection with empty frames, not an error
         raise RuntimeError("no prices from Yahoo")
-    daily = fill_from_bars(daily_rows(d, session_date), m, session_date)
+    new = daily_rows(d, session_date) if not d.empty else []
+    daily = fill_from_bars(keep_saved(new, saved, session_date), m, session_date)
+    if saved and not {r[0] for r in new} & {r[0] for r in saved}:       # nothing to scale by, so look for a split's step
+        for a, b in zip(daily, daily[1:]):
+            if b[0] > saved[-1][0] and abs(b[4] / a[4] - 1) > MAX_JOIN_GAP:
+                raise RuntimeError(f"{a[4]} on {a[0]} to {b[4]} on {b[0]} looks like a split; keeping the saved profile")
     end_on_quote(daily, session_date, last)
     return daily, sessions_from_bars(m, daily, session_date) if m is not None else []
 
@@ -281,7 +303,7 @@ def build_one(r: dict, meta: dict, aliases: dict, with_news: bool) -> None:
     usd = r["currency"] == "USD"
     t = yf.Ticker(r["ticker"])
     session = r["price_date"]
-    daily, sessions = price_history(t, session, r["price"], intraday=not usd)
+    daily, sessions = price_history(t, session, r["price"], intraday=not usd, saved=saved_daily(r["ticker"]))
     fin = financials(t, r["currency"])
     path = OUT / f"{cid}.json"
     prev = json.loads(path.read_text()) if path.exists() else {}
