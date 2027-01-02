@@ -480,8 +480,10 @@ function start(D) {
 
   // ---------- table ----------
   const fl = M.financials_label;
+  // A note that opens "**** Company name:" puts its marker beside that company
+  const coMark = (r) => M.footnotes.some((n) => n.startsWith(`**** ${r.name}:`)) ? "****" : "";
   const COLS = [
-    { k: "name", l: "Company", s: (r) => r.name.toLowerCase(), v: (r) => `${r.profile ? `<a class="co" href="${esc(profileHref(r))}"${NEW_TAB ? ' target="_blank" rel="noopener"' : ""}>${esc(r.name)}</a>` : esc(r.name)}<small>${r.pending ? `<span class="pend">Waiting for data</span>` : esc(r.hq_city || "")}</small>` },
+    { k: "name", l: "Company", s: (r) => r.name.toLowerCase(), v: (r) => `${r.profile ? `<a class="co" href="${esc(profileHref(r))}"${NEW_TAB ? ' target="_blank" rel="noopener"' : ""}>${esc(r.name)}</a>` : esc(r.name)}${coMark(r)}<small>${r.pending ? `<span class="pend">Waiting for data</span>` : esc(r.hq_city || "")}</small>` },
     { k: "sector", l: "Sector", s: (r) => r.sector, v: (r) => esc(r.sector) },
     { k: "exchange", l: "Listed On", s: (r) => r.exchange, v: (r) => esc(r.exchange) },
     { k: "listing_year", l: "Listing Year", r: 1, s: (r) => r.listing_year, v: (r) => r.listing_year },
